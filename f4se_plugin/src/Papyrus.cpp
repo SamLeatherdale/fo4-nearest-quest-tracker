@@ -345,9 +345,17 @@ namespace NQT::Papyrus
 
 		// The marker quests change their alias often (NQT_MainScript ShowLocation / ShowStart / Clear*, polls):
 		// releases the engine's stale targets of a_quest (QuestDistance.h ReleaseStaleTargets).
-		std::int32_t ReleaseStaleTargets(std::monostate, RE::TESQuest* a_quest)
+		// TEST BUILD (task 4, WaylonShadow's AE crashes on marker switches since 2.4.0): the stale-target release is
+		// the only 2.4.0 code that changes engine state on every marker switch, so this build skips it to check
+		// whether the crashes go with it. Leftover map markers ("Supermarket" bug) may come back in this build.
+		std::int32_t ReleaseStaleTargets(std::monostate, [[maybe_unused]] RE::TESQuest* a_quest)
 		{
-			return a_quest ? static_cast<std::int32_t>(NQT::ReleaseStaleTargets(*a_quest)) : 0;
+			static bool logged = false;
+			if (!logged) {
+				logged = true;
+				logger::info("test build: ReleaseStaleTargets is off (no CheckForDeferredBuildResults calls)"sv);
+			}
+			return 0;
 		}
 
 		std::string GetQuestCategory(std::monostate, RE::TESQuest* a_quest)
