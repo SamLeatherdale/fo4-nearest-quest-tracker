@@ -65,7 +65,8 @@ FOLON_LQCity103 LondonWorldSpace.esm|2DEAAC # The Firm — Officer Cambridge (Go
 FOLON_LQCity104 LondonWorldSpace.esm|29EC61 # Temple Troubles — Brother Mithras (London Mithraeum)
 FOLON_LQCity105 LondonWorldSpace.esm|27ED25 # Made from Girders — Ion Brew Executive's Terminal (Nuka-Cola HQ)
 FOLON_SQCutethulhu101 LondonWorldSpace.esm|25913B # Dolls Of The Deep — Dear James Rogers note (London Mithraeum)
-FOLON_LQLondon112 LondonWorldSpace.esm|3221CE # Ticked Off — Charlie Hooper (Charlie's House)
+FOLON_LQLondon112 LondonWorldSpace.esm|3221CE stage=20 # Ticked Off — Charlie Hooper (Charlie's House, intro)
+FOLON_LQLondon112B LondonWorldSpace.esm|3221CE radiant info=33944F,33944E # Ticked Off — Charlie Hooper (Charlie's House, repeatable farmer escort)
 FOLON_LQLondon113 LondonWorldSpace.esm|3221CE # Up Shit Creek, No Paddle — Charlie Hooper (Charlie's House)
 
 # --- Westminster ---
