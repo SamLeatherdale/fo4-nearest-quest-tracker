@@ -155,7 +155,7 @@ FOLON_FQRoundels102 LondonWorldSpace.esm|2EFD8D after=FOLON_FQRoundels101 closed
 FOLON_FQRoundels104 LondonWorldSpace.esm|2EFD8E closed=roundels # Lost & Won — Prince Pete Davies (The Wolf and Port)
 FOLON_LQHackney101 LondonWorldSpace.esm|2EEFA4 # Self-Preservation Society — Roger Moon (The Wolf and Port)
 FOLON_LQHackney102 LondonWorldSpace.esm|2EFD8F # Supplies for Tim the Roundel — Tim the Roundel (The Wolf and Port)
-FOLON_LQLondon115 LondonWorldSpace.esm|3382F9 # Mole Man of Hackney — Dear Journal... (Pollock's House, Hackney)
+FOLON_LQLondon115 LondonWorldSpace.esm|3382F9 stage=7 # Mole Man of Hackney — Dear Journal... (Pollock's House, Hackney)
 FOLON_SQIslington101 LondonWorldSpace.esm|2EC7F5 # Pictures of Walls — Frobisher O'Brien (Crypt On The Green)
 FOLON_LQIslington101 LondonWorldSpace.esm|29797B # Clean-Up — Trader Joe (Crypt On The Green)
 FOLON_FQMiller101 LondonWorldSpace.esm|22C8A0 # Glad Tidings — Miller (Islington Charter House)
