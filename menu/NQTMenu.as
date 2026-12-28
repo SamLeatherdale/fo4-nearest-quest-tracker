@@ -773,9 +773,9 @@ package
 				var indent:Number = Math.max(0, node.depth) * TREE_INDENT;
 				var sign:String = node == root ? "" : (HasVisibleChildren(node) ? (node.expanded ? "– " : "+ ") : "");
 				row.name.x = 6 + indent;
-				row.name.width = TREE_W - 70 - indent;
+				row.name.width = TREE_W - 100 - indent;
 				SetCell(row.name, sign + node.name);
-				SetText(row.count, node.done + "/" + node.total);
+				SetCell(row.count, node.done + "/" + node.total);
 				DrawTreeRow(row, false);
 			}
 		}
@@ -1210,7 +1210,7 @@ package
 			{
 				return data.name != "" ? data.name : T("интерьер", "interior");
 			}
-			if (data.kind == KIND_LOCATION && (!data.onMap || data.name == ""))
+			if (data.kind == KIND_LOCATION && ((locVisFilter == 0 && !data.onMap) || data.name == ""))
 			{
 				var s:String = T("Неоткрытая локация", "Undiscovered location");
 				return data.type != "" ? s + " (" + data.type + ")" : s;
@@ -1258,8 +1258,8 @@ package
 				case STATE_NOT_STARTED:
 					return T("не начат", "not started");
 				case STATE_RUNNING:
-					return data.heldAt ? T("запущен игрой, держит «" + data.heldAt + "»", "started by the game, holds " + data.heldAt)
-						: T("запущен игрой, не взят", "started by the game, not taken");
+					return data.heldAt ? T("идёт, держит «" + data.heldAt + "»", "running, holds " + data.heldAt)
+						: T("идёт, не взят", "running, not taken");
 				case STATE_GIVER_HOSTILE:
 					return T("квестодатель враждебен", "the giver is hostile");
 				case STATE_CLOSED:
@@ -1608,8 +1608,8 @@ package
 			row.back = back;
 			row.name = AddCell(sprite, TextFormatAlign.LEFT);
 			row.count = AddCell(sprite, TextFormatAlign.RIGHT);
-			row.count.x = TREE_W - 64;
-			row.count.width = 58;
+			row.count.x = TREE_W - 94;
+			row.count.width = 88;
 			row.count.alpha = 0.7;
 			sprite.addEventListener(MouseEvent.CLICK, OnTreeClick);
 			sprite.addEventListener(MouseEvent.ROLL_OVER, OnTreeOver);

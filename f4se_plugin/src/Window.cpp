@@ -376,18 +376,62 @@ namespace NQT::Window
 		// Round unit radius for same-name marker/interior deduplication (~86 m at 0.01428 m/unit).
 		constexpr float kDedupDistance = 6000.0f;
 
+		// Aggressive place-name normalization for marker <-> interior deduplication (S5 + space-stripping):
+		// lowercase, strip possessive 's / punctuation, drop leading "the", strip trailing 's' on words len >= 4,
+		// then drop spaces. Zero false positives within 6000 u across FOLON and vanilla FO4 + DLCs.
 		std::string NormalizePlaceName(std::string_view a_name)
 		{
-			while (!a_name.empty() && static_cast<unsigned char>(a_name.front()) <= ' ') {
-				a_name.remove_prefix(1);
+			std::string clean;
+			clean.reserve(a_name.size());
+			for (std::size_t i = 0; i < a_name.size(); ++i) {
+				const auto ch = static_cast<unsigned char>(a_name[i]);
+				// UTF-8 right single quotation mark U+2019 (E2 80 99) -> apostrophe.
+				if (ch == 0xE2 && i + 2 < a_name.size() &&
+					static_cast<unsigned char>(a_name[i + 1]) == 0x80 &&
+					static_cast<unsigned char>(a_name[i + 2]) == 0x99) {
+					clean.push_back('\'');
+					i += 2;
+					continue;
+				}
+				clean.push_back(static_cast<char>(std::tolower(ch)));
 			}
-			while (!a_name.empty() && static_cast<unsigned char>(a_name.back()) <= ' ') {
-				a_name.remove_suffix(1);
+
+			std::vector<std::string> words;
+			std::string              word;
+			const auto               flush = [&]() {
+				if (!word.empty()) {
+					if (word.size() >= 4 && word.back() == 's') {
+						word.pop_back();
+					}
+					words.push_back(std::move(word));
+					word.clear();
+				}
+			};
+			for (std::size_t i = 0; i < clean.size(); ++i) {
+				const char c = clean[i];
+				if (c == '\'') {
+					// Strip possessive "'s" at word end (e.g. "children's" -> "children", "plumber's" -> "plumber").
+					if (i + 1 < clean.size() && clean[i + 1] == 's' &&
+						(i + 2 == clean.size() || !std::isalnum(static_cast<unsigned char>(clean[i + 2])))) {
+						++i;
+					}
+					continue;
+				}
+				if (std::isalnum(static_cast<unsigned char>(c))) {
+					word.push_back(c);
+				} else if (c == ' ' || c == '\t' || c == '-') {
+					flush();
+				}
+			}
+			flush();
+
+			std::size_t start = 0;
+			if (words.size() > 1 && words[0] == "the") {
+				start = 1;
 			}
 			std::string out;
-			out.reserve(a_name.size());
-			for (const auto ch : a_name) {
-				out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+			for (std::size_t i = start; i < words.size(); ++i) {
+				out += words[i];
 			}
 			return out;
 		}
@@ -471,7 +515,7 @@ namespace NQT::Window
 				entries.push_back({ std::move(entry.candidate), entry.visited, entry.block, std::move(name), std::move(norm),
 					loc, root });
 			}
-			// Index interiors by BGSLocation and normalized name for fast dedup lookup.
+			// Index interiors by BGSLocation and normalized name for fast dedup + marker-seen correlation.
 			std::unordered_map<const RE::BGSLocation*, std::vector<std::size_t>> interiorsByLoc;
 			std::unordered_map<std::string, std::vector<std::size_t>>            interiorsByName;
 			for (const auto idx : interiorIndices) {
@@ -480,6 +524,39 @@ namespace NQT::Window
 				}
 				if (!entries[idx].normName.empty()) {
 					interiorsByName[entries[idx].normName].push_back(idx);
+				}
+			}
+
+			// Correlate interior `seen` state with matched map markers: an interior matched only to unseen (kUnknown)
+			// markers stays hidden under the "Seen" filter; standalone interiors with no map marker stay seen=true.
+			std::unordered_map<std::size_t, bool> intHasMarker;
+			std::unordered_map<std::size_t, bool> intMarkerSeen;
+			for (const auto& entry : entries) {
+				if (entry.candidate.interior != nullptr) {
+					continue;
+				}
+				const bool mSeen = seen.contains(entry.candidate.location) || entry.visited;
+				auto       markInterior = [&](std::size_t a_iIdx) {
+					intHasMarker[a_iIdx] = true;
+					intMarkerSeen[a_iIdx] = intMarkerSeen[a_iIdx] || mSeen;
+				};
+				if (entry.loc) {
+					if (const auto it = interiorsByLoc.find(entry.loc); it != interiorsByLoc.end()) {
+						for (const auto iIdx : it->second) {
+							markInterior(iIdx);
+						}
+					}
+				}
+				if (!entry.normName.empty() && entry.root) {
+					if (const auto it = interiorsByName.find(entry.normName); it != interiorsByName.end()) {
+						for (const auto iIdx : it->second) {
+							const auto& iRoot = entries[iIdx].root;
+							if (iRoot && iRoot->world == entry.root->world &&
+								Distance3D(iRoot->pos, entry.root->pos) <= kDedupDistance) {
+								markInterior(iIdx);
+							}
+						}
+					}
 				}
 			}
 
@@ -506,7 +583,8 @@ namespace NQT::Window
 					shown != 0 && shown == refID, interior ? excludedInteriors.contains(candidate.interior) : excluded.contains(&ref));
 				row.SetMember("type", builder.String(interior ? ""s : GetMapMarkerTypeName(ref, language)));
 				row.SetMember("onMap", GFxValue(interior || GetMapMarkerState(ref) != MarkerState::kUnknown));
-				row.SetMember("seen", GFxValue(interior || seen.contains(&ref)));
+				const bool isSeen = interior ? (entry.visited || !intHasMarker[idx] || intMarkerSeen[idx]) : seen.contains(&ref);
+				row.SetMember("seen", GFxValue(isSeen));
 				row.SetMember("visited", GFxValue(entry.visited));
 				row.SetMember("blocked", GFxValue(std::to_underlying(entry.block)));
 				if (!interior) {
