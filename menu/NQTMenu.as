@@ -1258,8 +1258,8 @@ package
 				case STATE_NOT_STARTED:
 					return T("не начат", "not started");
 				case STATE_RUNNING:
-					return data.heldAt ? T("идёт, держит «" + data.heldAt + "»", "running, holds " + data.heldAt)
-						: T("идёт, не взят", "running, not taken");
+					return data.heldAt ? T("идёт (держит «" + data.heldAt + "»)", "running (holds " + data.heldAt + ")")
+						: T("идёт (скрыт)", "running (hidden)");
 				case STATE_GIVER_HOSTILE:
 					return T("квестодатель враждебен", "the giver is hostile");
 				case STATE_CLOSED:
