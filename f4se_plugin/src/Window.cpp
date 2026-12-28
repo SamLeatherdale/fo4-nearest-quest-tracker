@@ -1,5 +1,8 @@
 #include "Window.h"
 
+#include <cctype>
+#include <numeric>
+
 #include "Bobbleheads.h"
 #include "Interiors.h"
 #include "MapMarkers.h"
@@ -370,8 +373,37 @@ namespace NQT::Window
 			return rows;
 		}
 
-		GFxValue BuildLocations(Movie& a_movie)
+		// Round unit radius for same-name marker/interior deduplication (~86 m at 0.01428 m/unit).
+		constexpr float kDedupDistance = 6000.0f;
+
+		std::string NormalizePlaceName(std::string_view a_name)
 		{
+			while (!a_name.empty() && static_cast<unsigned char>(a_name.front()) <= ' ') {
+				a_name.remove_prefix(1);
+			}
+			while (!a_name.empty() && static_cast<unsigned char>(a_name.back()) <= ' ') {
+				a_name.remove_suffix(1);
+			}
+			std::string out;
+			out.reserve(a_name.size());
+			for (const auto ch : a_name) {
+				out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+			}
+			return out;
+		}
+
+		float Distance3D(const RE::NiPoint3& a_lhs, const RE::NiPoint3& a_rhs) noexcept
+		{
+			const auto dx = a_lhs.x - a_rhs.x;
+			const auto dy = a_lhs.y - a_rhs.y;
+			const auto dz = a_lhs.z - a_rhs.z;
+			return std::sqrt(dx * dx + dy * dy + dz * dz);
+		}
+
+		GFxValue BuildLocations(Movie& a_movie, const FunctionHandler::Params& a_params)
+		{
+			const bool includeVisited = a_params.argCount >= 1 && a_params.args[0].IsBoolean() && a_params.args[0].GetBoolean();
+			const bool includeBlocked = a_params.argCount >= 2 && a_params.args[1].IsBoolean() && a_params.args[1].GetBoolean();
 			const auto start = Clock::now();
 			const auto language = GetGameLanguage();
 			const auto excluded = FormsOf(kExcludedLocationsID);
@@ -387,32 +419,128 @@ namespace NQT::Window
 			Builder    builder{ a_movie, GetPlayerRootWorld() };
 			auto       rows = builder.Array();
 
+			// Index active map markers' BGSLocation and root coordinates for marker <-> interior deduplication.
+			std::unordered_map<const RE::TESObjectREFR*, const RE::BGSLocation*> markerLocs;
+			std::unordered_map<const RE::TESObjectREFR*, RootPoint>              markerRoots;
+			for (const auto& marker : CollectMapMarkers()) {
+				if (marker.ref) {
+					markerLocs.emplace(marker.ref, marker.location);
+					markerRoots.emplace(marker.ref, ToRoot(marker.world, marker.ref->GetPosition()));
+				}
+			}
+
 			std::unordered_set<const RE::TESObjectREFR*> seen;
-			for (const auto& candidate : CollectLocationCandidates(false)) {
+			for (const auto& candidate : CollectLocationCandidates(false, false)) {
 				seen.insert(candidate.location);
 			}
-			auto candidates = CollectLocationCandidates(true);
-			std::ranges::move(CollectInteriorCandidates(skipOwnedLocked && skipOwnedLocked->GetValue() != 0.0f),
-				std::back_inserter(candidates));
-			SortByTrackOrder(candidates);
-
-			for (const auto& candidate : candidates) {
+			struct LocRow
+			{
+				Candidate               candidate;
+				bool                    visited{ false };
+				DoorBlock               block{ DoorBlock::kNone };
+				std::string             name;
+				std::string             normName;
+				const RE::BGSLocation*  loc{ nullptr };
+				std::optional<RootPoint> root;
+			};
+			std::vector<LocRow> entries;
+			std::vector<std::size_t> interiorIndices;
+			for (auto& candidate : CollectLocationCandidates(true, includeVisited)) {
 				if (!candidate.location) {
 					continue;
 				}
+				const bool visited = GetMapMarkerState(*candidate.location) == MarkerState::kVisited;
+				auto       name = GetMapMarkerName(*candidate.location);
+				auto       norm = NormalizePlaceName(name);
+				const auto locIt = markerLocs.find(candidate.location);
+				const auto rootIt = markerRoots.find(candidate.location);
+				entries.push_back({ std::move(candidate), visited, DoorBlock::kNone, std::move(name), std::move(norm),
+					locIt != markerLocs.end() ? locIt->second : nullptr,
+					rootIt != markerRoots.end() ? std::make_optional(rootIt->second) : std::nullopt });
+			}
+			const bool skipOwned = skipOwnedLocked && skipOwnedLocked->GetValue() != 0.0f;
+			for (auto& entry : CollectInteriorEntries(skipOwned, includeVisited, includeBlocked)) {
+				if (!entry.candidate.location) {
+					continue;
+				}
+				auto       name = GetDoorInteriorName(*entry.candidate.location);
+				auto       norm = NormalizePlaceName(name);
+				const auto loc = entry.candidate.interior ? entry.candidate.interior->GetLocation() : nullptr;
+				const auto root = RootOf(*entry.candidate.location);
+				interiorIndices.push_back(entries.size());
+				entries.push_back({ std::move(entry.candidate), entry.visited, entry.block, std::move(name), std::move(norm),
+					loc, root });
+			}
+			// Index interiors by BGSLocation and normalized name for fast dedup lookup.
+			std::unordered_map<const RE::BGSLocation*, std::vector<std::size_t>> interiorsByLoc;
+			std::unordered_map<std::string, std::vector<std::size_t>>            interiorsByName;
+			for (const auto idx : interiorIndices) {
+				if (entries[idx].loc) {
+					interiorsByLoc[entries[idx].loc].push_back(idx);
+				}
+				if (!entries[idx].normName.empty()) {
+					interiorsByName[entries[idx].normName].push_back(idx);
+				}
+			}
+
+			const auto playerWorld = GetPlayerRootWorld();
+			std::vector<std::size_t> order(entries.size());
+			std::iota(order.begin(), order.end(), 0);
+			std::ranges::stable_sort(order, [&](std::size_t a_lhs, std::size_t a_rhs) {
+				const auto rankA = WorldRank(entries[a_lhs].candidate.world, playerWorld);
+				const auto rankB = WorldRank(entries[a_rhs].candidate.world, playerWorld);
+				if (rankA != rankB) {
+					return rankA < rankB;
+				}
+				return entries[a_lhs].candidate.distance.SortKey() < entries[a_rhs].candidate.distance.SortKey();
+			});
+
+			for (const auto idx : order) {
+				const auto& entry = entries[idx];
+				const auto& candidate = entry.candidate;
 				const auto& ref = *candidate.location;
 				const bool  interior = candidate.interior != nullptr;
 				const auto  refID = ref.GetFormID();
 				auto        row = builder.Row(interior ? Kind::kInterior : Kind::kLocation, nullptr, refID,
-					interior ? GetDoorInteriorName(ref) : GetMapMarkerName(ref), candidate.world, RowDistance(candidate),
+					entry.name, candidate.world, RowDistance(candidate),
 					shown != 0 && shown == refID, interior ? excludedInteriors.contains(candidate.interior) : excluded.contains(&ref));
 				row.SetMember("type", builder.String(interior ? ""s : GetMapMarkerTypeName(ref, language)));
 				row.SetMember("onMap", GFxValue(interior || GetMapMarkerState(ref) != MarkerState::kUnknown));
 				row.SetMember("seen", GFxValue(interior || seen.contains(&ref)));
+				row.SetMember("visited", GFxValue(entry.visited));
+				row.SetMember("blocked", GFxValue(std::to_underlying(entry.block)));
+				if (!interior) {
+					std::unordered_set<std::uint32_t> dupIDs;
+					if (entry.loc) {
+						if (const auto it = interiorsByLoc.find(entry.loc); it != interiorsByLoc.end()) {
+							for (const auto iIdx : it->second) {
+								dupIDs.insert(entries[iIdx].candidate.location->GetFormID());
+							}
+						}
+					}
+					if (!entry.normName.empty() && entry.root) {
+						if (const auto it = interiorsByName.find(entry.normName); it != interiorsByName.end()) {
+							for (const auto iIdx : it->second) {
+								const auto& iRoot = entries[iIdx].root;
+								if (iRoot && iRoot->world == entry.root->world &&
+									Distance3D(iRoot->pos, entry.root->pos) <= kDedupDistance) {
+									dupIDs.insert(entries[iIdx].candidate.location->GetFormID());
+								}
+							}
+						}
+					}
+					if (!dupIDs.empty()) {
+						auto dupArr = builder.Array();
+						for (const auto id : dupIDs) {
+							dupArr.PushBack(GFxValue(static_cast<std::int32_t>(id)));
+						}
+						row.SetMember("dupOf", dupArr);
+					}
+				}
 				rows.PushBack(row);
 			}
-			logger::info("window: GetLocations -> {} rows ({} seen) in {:.1f} ms"sv, candidates.size(), seen.size(),
-				MillisecondsSince(start));
+			logger::info("window: GetLocations(visited {}, blocked {}) -> {} rows ({} seen) in {:.1f} ms"sv,
+				includeVisited, includeBlocked, entries.size(), seen.size(), MillisecondsSince(start));
 			return rows;
 		}
 
@@ -455,6 +583,18 @@ namespace NQT::Window
 			}
 		};
 
+		template <GFxValue (*Build)(Movie&, const FunctionHandler::Params&)>
+		class HandlerWithParams final : public FunctionHandler
+		{
+		public:
+			void Call(const Params& a_params) override
+			{
+				if (a_params.retVal && a_params.movie) {
+					*a_params.retVal = Build(*a_params.movie, a_params);
+				}
+			}
+		};
+
 		GFxValue BuildLanguage(Movie& a_movie)
 		{
 			GFxValue value;
@@ -471,6 +611,15 @@ namespace NQT::Window
 			a_object.SetMember(a_name, function);
 		}
 
+		template <GFxValue (*Build)(Movie&, const FunctionHandler::Params&)>
+		void AddFunctionWithParams(Movie& a_movie, GFxValue& a_object, const char* a_name)
+		{
+			static const auto handler = new HandlerWithParams<Build>();
+			GFxValue          function;
+			a_movie.CreateFunction(&function, handler);
+			a_object.SetMember(a_name, function);
+		}
+
 		// F4SE calls this for every SWF it loads with the movie's root.f4se.plugins.NearestQuestTracker object.
 		bool F4SEAPI OnMovie(Movie* a_movie, GFxValue* a_object)
 		{
@@ -479,7 +628,7 @@ namespace NQT::Window
 			}
 			AddFunction<BuildLanguage>(*a_movie, *a_object, "GetLanguage");
 			AddFunction<BuildQuests>(*a_movie, *a_object, "GetQuests");
-			AddFunction<BuildLocations>(*a_movie, *a_object, "GetLocations");
+			AddFunctionWithParams<BuildLocations>(*a_movie, *a_object, "GetLocations");
 			AddFunction<BuildCategories>(*a_movie, *a_object, "GetCategories");
 			return true;
 		}
