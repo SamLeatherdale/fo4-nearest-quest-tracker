@@ -100,7 +100,7 @@ FOLON_LQLambeth106 LondonWorldSpace.esm|337F1B # Eye Wanna Hold Your Hand — Lo
 FOLON_LQLambeth107 LondonWorldSpace.esm|301F04 # Eye'll Drink to That — Fowler (London Eye)
 FOLON_LQLambeth108 LondonWorldSpace.esm|337F2F # Eye've Grown Accustomed to This Place — Elaine (London Eye)
 FOLON_LQLambeth109 LondonWorldSpace.esm|337F55 # Eye Am The Very Model of a Modern Major Protectron — Old Note (London Eye stairwell)
-FOLON_SQLambeth102 LondonWorldSpace.esm|301204 # Eye Have a Dream — Gwendolen (London Eye)
+FOLON_SQLambeth102 LondonWorldSpace.esm|301F04 # Eye Have a Dream — Fowler (London Eye), then Gwendolen
 
 # --- Croydon / Brickton / Bromley / Lewisham / Greenwich / Newham ---
 FOLON_FQCroydon101 LondonWorldSpace.esm|29F2B2 # No Man's Wasteland — Chief Roach (Brickton)
